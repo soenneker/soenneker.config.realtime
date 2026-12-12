@@ -18,6 +18,17 @@ public class RealtimeConfigurationProviderTests : HostedUnitTest
     }
 
     [Test]
+    public void Children_are_unique_per_provider_and_sorted_by_numeric_index()
+    {
+        var provider = new RealtimeConfigurationProvider();
+        provider.Set("Items:10:Name", "foo");
+        provider.Set("Items:2:Name", "bar");
+        provider.Set("Items:2:Value", "baz");
+        provider.GetChildKeys([], null).Should().Equal("Items");
+        provider.GetChildKeys(["1"], "items").Should().Equal("1", "2", "10");
+    }
+
+    [Test]
     public void Set_should_set_on_configuration()
     {
         string? oldValue = _config["key"];

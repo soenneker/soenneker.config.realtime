@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.Extensions.Configuration;
 using Soenneker.Config.Realtime.Abstract;
-using Soenneker.Extensions.String;
 
 namespace Soenneker.Config.Realtime;
 
@@ -64,85 +63,34 @@ public sealed class RealtimeConfigurationProvider : ConfigurationProvider, IReal
 
     public override IEnumerable<string> GetChildKeys(IEnumerable<string> earlierKeys, string? parentPath)
     {
-        // Root: merge earlierKeys + all keys, then sort.
-        if (parentPath.IsNullOrEmpty())
-        {
-            var capacity = 0;
-
-            if (earlierKeys is ICollection<string> ekCol)
-                capacity += ekCol.Count;
-
-            capacity += _data.Count;
-
-            List<string> list = capacity > 0 ? new List<string>(capacity) : new List<string>();
-
-            foreach (string k in earlierKeys)
-                list.Add(k);
-
-            foreach (string k in _data.Keys)
-            {
-                int delimiter = k.IndexOf(_delimiter);
-                list.Add(delimiter < 0 ? k : k.Substring(0, delimiter));
-            }
-
-            list.Sort(_comparer);
-            return list;
-        }
-
-        // Non-root: find immediate children under parentPath WITHOUT allocating "parentPath + ':'".
-        int parentLen = parentPath!.Length;
-
-        // Deduplicate child segments.
+        int parentLength = parentPath?.Length ?? 0;
+        int start = parentLength == 0 ? 0 : parentLength + 1;
         HashSet<string>? children = null;
-
-        foreach (string fullKey in _data.Keys)
+        foreach (var pair in _data)
         {
-            // Must be at least "parent:" + 1 char.
-            if (fullKey.Length <= parentLen)
+            string key = pair.Key;
+            if (key.Length <= start)
+                continue;
+            if (parentLength != 0 && (key[parentLength] != _delimiter ||
+                !key.StartsWith(parentPath!, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
-            // Starts with parentPath (ignore-case) and next char is delimiter.
-            if (!fullKey.StartsWith(parentPath, StringComparison.OrdinalIgnoreCase))
+            ReadOnlySpan<char> child = key.AsSpan(start);
+            int delimiter = child.IndexOf(_delimiter);
+            if (delimiter == 0)
                 continue;
-
-            if (fullKey[parentLen] != _delimiter)
-                continue;
-
-            int segmentStart = parentLen + 1;
-
-            // child is the segment right after "parent:"
-            if (segmentStart >= fullKey.Length)
-                continue;
-
-            int nextDelimiter = fullKey.IndexOf(_delimiter, segmentStart);
-            ReadOnlySpan<char> child = nextDelimiter < 0 ? fullKey.AsSpan(segmentStart) : fullKey.AsSpan(segmentStart, nextDelimiter - segmentStart);
-
-            if (child.Length == 0)
-                continue;
-
             children ??= new HashSet<string>(_comparer);
-            children.GetAlternateLookup<ReadOnlySpan<char>>().Add(child);
+            if (delimiter < 0 && start == 0)
+                children.Add(key);
+            else
+                children.GetAlternateLookup<ReadOnlySpan<char>>().Add(delimiter < 0 ? child : child[..delimiter]);
         }
 
-        // If no matches, we still need to return earlierKeys sorted (per ConfigurationProvider contract expectations).
-        var resultCapacity = 0;
-        if (earlierKeys is ICollection<string> ek)
-            resultCapacity += ek.Count;
-        if (children is { Count: > 0 })
-            resultCapacity += children.Count;
-
-        List<string> result = resultCapacity > 0 ? new List<string>(resultCapacity) : new List<string>();
-
-        foreach (string k in earlierKeys)
-            result.Add(k);
-
+        var result = new List<string>(earlierKeys);
         if (children is not null)
-        {
-            foreach (string child in children)
-                result.Add(child);
-        }
+            result.AddRange(children);
 
-        result.Sort(_comparer);
+        result.Sort(ConfigurationKeyComparer.Instance);
         return result;
     }
 }
