@@ -86,7 +86,9 @@ public sealed class RealtimeConfigurationProvider : ConfigurationProvider, IReal
                 children.GetAlternateLookup<ReadOnlySpan<char>>().Add(delimiter < 0 ? child : child[..delimiter]);
         }
 
-        var result = new List<string>(earlierKeys);
+        int earlierCount = earlierKeys is ICollection<string> collection ? collection.Count : 0;
+        var result = new List<string>(earlierCount + (children?.Count ?? 0));
+        result.AddRange(earlierKeys);
         if (children is not null)
             result.AddRange(children);
 
