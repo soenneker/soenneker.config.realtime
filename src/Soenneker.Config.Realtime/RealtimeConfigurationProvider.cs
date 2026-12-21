@@ -66,6 +66,7 @@ public sealed class RealtimeConfigurationProvider : ConfigurationProvider, IReal
         int parentLength = parentPath?.Length ?? 0;
         int start = parentLength == 0 ? 0 : parentLength + 1;
         HashSet<string>? children = null;
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup = default;
         foreach (var pair in _data)
         {
             string key = pair.Key;
@@ -79,14 +80,21 @@ public sealed class RealtimeConfigurationProvider : ConfigurationProvider, IReal
             int delimiter = child.IndexOf(_delimiter);
             if (delimiter == 0)
                 continue;
-            children ??= new HashSet<string>(_comparer);
+            if (children is null)
+            {
+                children = new HashSet<string>(_comparer);
+                lookup = children.GetAlternateLookup<ReadOnlySpan<char>>();
+            }
             if (delimiter < 0 && start == 0)
                 children.Add(key);
             else
-                children.GetAlternateLookup<ReadOnlySpan<char>>().Add(delimiter < 0 ? child : child[..delimiter]);
+                lookup.Add(delimiter < 0 ? child : child[..delimiter]);
         }
 
         int earlierCount = earlierKeys is ICollection<string> collection ? collection.Count : 0;
+        if (children is null && earlierCount == 0 && earlierKeys is ICollection<string>)
+            return Array.Empty<string>();
+
         var result = new List<string>(earlierCount + (children?.Count ?? 0));
         result.AddRange(earlierKeys);
         if (children is not null)
