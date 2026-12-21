@@ -65,6 +65,7 @@ public sealed class RealtimeConfigurationProvider : ConfigurationProvider, IReal
     {
         int parentLength = parentPath?.Length ?? 0;
         int start = parentLength == 0 ? 0 : parentLength + 1;
+        string? first = null;
         HashSet<string>? children = null;
         HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup = default;
         foreach (var pair in _data)
@@ -80,25 +81,40 @@ public sealed class RealtimeConfigurationProvider : ConfigurationProvider, IReal
             int delimiter = child.IndexOf(_delimiter);
             if (delimiter == 0)
                 continue;
+            if (delimiter > 0)
+                child = child[..delimiter];
+
             if (children is null)
             {
-                children = new HashSet<string>(_comparer);
+                if (first is null)
+                {
+                    first = start == 0 && delimiter < 0 ? key : child.ToString();
+                    continue;
+                }
+
+                if (child.Equals(first, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                children = new HashSet<string>(_comparer) { first };
                 lookup = children.GetAlternateLookup<ReadOnlySpan<char>>();
             }
+
             if (delimiter < 0 && start == 0)
                 children.Add(key);
             else
-                lookup.Add(delimiter < 0 ? child : child[..delimiter]);
+                lookup.Add(child);
         }
 
         int earlierCount = earlierKeys is ICollection<string> collection ? collection.Count : 0;
         if (children is null && earlierCount == 0 && earlierKeys is ICollection<string>)
-            return Array.Empty<string>();
+            return first is null ? Array.Empty<string>() : new[] { first };
 
-        var result = new List<string>(earlierCount + (children?.Count ?? 0));
+        var result = new List<string>(earlierCount + (children?.Count ?? (first is null ? 0 : 1)));
         result.AddRange(earlierKeys);
         if (children is not null)
             result.AddRange(children);
+        else if (first is not null)
+            result.Add(first);
 
         result.Sort(ConfigurationKeyComparer.Instance);
         return result;

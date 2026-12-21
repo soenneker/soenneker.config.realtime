@@ -18,6 +18,20 @@ public class RealtimeConfigurationProviderTests : HostedUnitTest
     }
 
     [Test]
+    public void Single_child_preserves_earlier_keys_and_handles_multiple_descendants()
+    {
+        var provider = new RealtimeConfigurationProvider();
+        provider.Set("Items:5:Name", "first");
+        provider.Set("items:5:Value", "second");
+        provider.GetChildKeys([], "ITEMS").Should().Equal("5");
+        provider.GetChildKeys(["10", "5"], "Items").Should().Equal("5", "5", "10");
+        provider.Set("items:2", "other");
+        provider.GetChildKeys([], "Items").Should().Equal("2", "5");
+        provider.Remove("items:2");
+        provider.GetChildKeys([], "Items").Should().Equal("5");
+    }
+
+    [Test]
     public void Children_are_unique_per_provider_and_sorted_by_numeric_index()
     {
         var provider = new RealtimeConfigurationProvider();
